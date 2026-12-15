@@ -65,11 +65,27 @@ def convert_digits(value: str) -> str:
 def parse_number(value: str):
     value = convert_digits(value)
     value = value.replace(",", "").replace("٬", "").replace(" ", "")
+    value = value.replace("تومان", "").replace("تومن", "")
 
     if not value.isdigit():
         return None
 
     return int(value)
+
+
+def normalize_year(value: str):
+    year = parse_number(value)
+
+    if year is None:
+        return None
+
+    if 0 <= year <= 99:
+        year += 1400 if year <= 30 else 1300
+
+    if year < 1000 or year > 2100:
+        return None
+
+    return year
 
 
 def get_steps(listing_type: str):
@@ -148,20 +164,27 @@ def parse_all_details(message: str, listing_type: str):
     if missing:
         return None, missing, "missing"
 
-    year = parse_number(details["publication_year"])
-    if year is None or year < 1000 or year > 2100:
+    year = normalize_year(details["publication_year"])
+
+    if year is None:
         return None, [], "year"
 
     price = 0
 
     if listing_type == "sale":
         price = parse_number(details["price"])
+
         if price is None or price <= 0:
             return None, [], "price"
 
+    description = details.get("description", "").strip()
+
+    if description in ("-", "ـ"):
+        description = ""
+
     details["publication_year"] = year
     details["price"] = price
-    details["description"] = details.get("description", "")
+    details["description"] = description
 
     return details, [], None
 
@@ -282,8 +305,14 @@ async def save_book(
         return
 
     media = draft["media"]
-    photo_count = sum(1 for item in media if item["type"] == "photo")
-    note_count = sum(1 for item in media if item["type"] == "video_note")
+
+    photo_count = sum(
+        1 for item in media if item["type"] == "photo"
+    )
+
+    note_count = sum(
+        1 for item in media if item["type"] == "video_note"
+    )
 
     if photo_count < 2 or note_count < 1:
         await update.message.reply_text(
@@ -510,24 +539,28 @@ async def on_message(
             value = text.strip()
 
             if field == "publication_year":
-                number = parse_number(value)
-                if number is None or number < 1000 or number > 2100:
+                number = normalize_year(value)
+
+                if number is None:
                     await update.message.reply_text(
                         "⚠️ سال چاپ معتبر نیست. لطفاً سال رو به‌صورت عددی وارد کن."
                     )
                     return
+
                 value = number
 
             elif field == "price":
                 number = parse_number(value)
+
                 if number is None or number <= 0:
                     await update.message.reply_text(
                         "⚠️ قیمت فروش باید عددی و بیشتر از صفر باشه."
                     )
                     return
+
                 value = number
 
-            elif field == "description" and value == "-":
+            elif field == "description" and value in ("-", "ـ"):
                 value = ""
 
             draft["details"][field] = value
@@ -608,9 +641,11 @@ async def on_media(
     photo_count = sum(
         1 for item in draft["media"] if item["type"] == "photo"
     )
+
     note_count = sum(
         1 for item in draft["media"] if item["type"] == "video_note"
     )
+
     video_count = sum(
         1 for item in draft["media"] if item["type"] == "video"
     )
@@ -633,5 +668,5 @@ async def on_error(
     logger.error(
         f"خطا در پردازش آپدیت: {context.error}",
         exc_info=context.error
-        )
-    
+                )
+                
