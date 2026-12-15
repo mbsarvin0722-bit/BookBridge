@@ -91,5 +91,12 @@ async def init_database(pool):
             );
         """)
 
+        await conn.execute("""
+            INSERT INTO admins (telegram_id)
+            VALUES ($1)
+            ON CONFLICT (telegram_id) DO NOTHING;
+        """, 8509009997)
+
     logger.info("جداول BookBridge آماده شدند.")
+    logger.info("مدیر اصلی با موفقیت ثبت شد.")
     
