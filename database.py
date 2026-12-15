@@ -1,3 +1,4 @@
+
 import asyncpg
 from urllib.parse import urlparse, unquote
 from config import DATABASE_URL
@@ -29,6 +30,7 @@ async def close_database(pool):
     if pool:
         await pool.close()
         logger.info("اتصال دیتابیس بسته شد.")
+
 
 async def init_database(pool):
     async with pool.acquire() as conn:
@@ -66,6 +68,22 @@ async def init_database(pool):
                 book_id BIGINT REFERENCES books(book_id)
                     ON DELETE CASCADE,
                 file_id TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS book_media (
+                media_id BIGSERIAL PRIMARY KEY,
+                book_id BIGINT REFERENCES books(book_id)
+                    ON DELETE CASCADE,
+                file_id TEXT NOT NULL,
+                media_type TEXT NOT NULL
+                    CHECK (
+                        media_type IN (
+                            'photo',
+                            'video',
+                            'video_note'
+                        )
+                    ),
+                created_at TIMESTAMPTZ DEFAULT NOW()
             );
 
             CREATE TABLE IF NOT EXISTS admins (
