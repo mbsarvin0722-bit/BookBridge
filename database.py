@@ -29,3 +29,49 @@ async def close_database(pool):
     if pool:
         await pool.close()
         logger.info("اتصال دیتابیس بسته شد.")
+
+async def init_database(pool):
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                telegram_id BIGINT PRIMARY KEY,
+                first_name TEXT,
+                last_name TEXT,
+                phone TEXT,
+                province TEXT,
+                city TEXT,
+                address TEXT,
+                postal_code TEXT,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            );
+
+            CREATE TABLE IF NOT EXISTS books (
+                book_id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT REFERENCES users(telegram_id),
+                listing_type TEXT NOT NULL
+                    CHECK (listing_type IN ('donation', 'sale')),
+                title TEXT NOT NULL,
+                subject TEXT,
+                publisher TEXT,
+                publication_year INTEGER,
+                book_condition TEXT,
+                price BIGINT DEFAULT 0,
+                description TEXT,
+                status TEXT DEFAULT 'pending',
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            );
+
+            CREATE TABLE IF NOT EXISTS book_photos (
+                photo_id BIGSERIAL PRIMARY KEY,
+                book_id BIGINT REFERENCES books(book_id)
+                    ON DELETE CASCADE,
+                file_id TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS admins (
+                telegram_id BIGINT PRIMARY KEY
+            );
+        """)
+
+    logger.info("جداول BookBridge آماده شدند.")
+    
