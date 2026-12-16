@@ -1,4 +1,3 @@
-
 from telegram import (
     Update,
     ReplyKeyboardMarkup,
@@ -24,13 +23,11 @@ MAIN_MENU = [
 ]
 
 MAIN_KEYBOARD = ReplyKeyboardMarkup(
-    MAIN_MENU,
-    resize_keyboard=True,
+    MAIN_MENU, resize_keyboard=True
 )
 
 CANCEL_KEYBOARD = ReplyKeyboardMarkup(
-    [["❌ لغو"]],
-    resize_keyboard=True,
+    [["❌ لغو"]], resize_keyboard=True
 )
 
 TYPE_KEYBOARD = ReplyKeyboardMarkup(
@@ -67,14 +64,16 @@ PROFILE_KEYBOARD = ReplyKeyboardMarkup(
     resize_keyboard=True,
 )
 
+
 PROFILE_FIELDS = [
     ("phone", "شماره تلفن"),
     ("province", "استان"),
     ("county", "شهرستان"),
     ("city", "شهر یا روستا"),
-    ("address", "نشانی پستی"),
+    ("address", "نشانی کامل"),
     ("postal_code", "کد پستی"),
 ]
+
 
 STEP_PROMPTS = {
     "title": "📚 نام کتاب رو وارد کن:",
@@ -95,6 +94,7 @@ STEP_PROMPTS = {
 # ==================================================
 
 def convert_digits(value):
+    value = str(value)
     persian = "۰۱۲۳۴۵۶۷۸۹"
     arabic = "٠١٢٣٤٥٦٧٨٩"
 
@@ -106,7 +106,8 @@ def convert_digits(value):
 
 
 def parse_number(value):
-    value = convert_digits(str(value))
+    value = convert_digits(value)
+
     value = (
         value.replace(",", "")
         .replace("٬", "")
@@ -203,6 +204,7 @@ def get_steps(listing_type):
         steps.append("price")
 
     steps.append("description")
+
     return steps
 
 
@@ -229,7 +231,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # ==================================================
-# ثبت کتاب
+# شروع ثبت کتاب
 # ==================================================
 
 async def begin_registration(update, context):
@@ -338,6 +340,7 @@ def parse_all_details(message, listing_type):
 
 async def begin_step_registration(update, context):
     draft = context.user_data["book_draft"]
+
     draft["state"] = "await_step"
     draft["steps"] = get_steps(draft["listing_type"])
     draft["step_index"] = 0
@@ -353,6 +356,7 @@ async def begin_step_registration(update, context):
 
 async def next_step(update, context):
     draft = context.user_data["book_draft"]
+
     draft["step_index"] += 1
 
     if draft["step_index"] >= len(draft["steps"]):
@@ -380,9 +384,7 @@ async def begin_media_step(update, context):
         "بعد از ارسال موارد ضروری، روی پایان و ثبت کتاب بزن.",
         reply_markup=FINISH_KEYBOARD,
     )
-
-
-# ==================================================
+    # ==================================================
 # ذخیره کتاب
 # ==================================================
 
@@ -430,6 +432,7 @@ async def save_book(update, context):
     try:
         async with pool.acquire() as conn:
             async with conn.transaction():
+
                 await conn.execute(
                     """
                     INSERT INTO users (
@@ -627,11 +630,13 @@ async def notify_admins(context, book_id):
                         chat_id=admin_id,
                         photo=item["file_id"],
                     )
+
                 elif item["media_type"] == "video":
                     await context.bot.send_video(
                         chat_id=admin_id,
                         video=item["file_id"],
                     )
+
                 elif item["media_type"] == "video_note":
                     await context.bot.send_video_note(
                         chat_id=admin_id,
@@ -740,6 +745,10 @@ async def admin_decision(update, context):
         )
 
 
+# ==================================================
+# رد کتاب با دلیل
+# ==================================================
+
 async def reject_book(update, context, reason):
     book_id = context.user_data.get("rejecting_book_id")
 
@@ -772,15 +781,13 @@ async def reject_book(update, context, reason):
         return True
 
     try:
-        await context.bot.sen
-        
-d_message(
+        await context.bot.send_message(
             chat_id=book["user_id"],
             text=(
-                "❌ کتابت تأیید نشد.\n\n"
-                f'📚 کتاب: {book["title"]}\n'
-                f"🔖 کد ثبت: {book_id}\n"
-                f"📝 دلیل رد: {reason}"
+                "❌ متأسفانه کتابت تأیید نشد.\n\n"
+                f'📚 نام کتاب: {book["title"]}\n'
+                f"🔖 کد ثبت: {book_id}\n\n"
+                f"📝 دلیل رد:\n{reason}"
             ),
         )
     except Exception:
@@ -789,599 +796,16 @@ d_message(
         )
 
     await update.message.reply_text(
-        f"رد کتاب شماره {book_id} ثبت شد.",
+        f"✅ کتاب شماره {book_id} رد شد و دلیل برای صاحب کتاب ارسال شد.",
         reply_markup=MAIN_KEYBOARD,
     )
 
-    return True
-
-
-# ==================================================
-# نمایش کتاب‌های تأییدشده
-# ==================================================
-
-async def show_listings(update, context, listing_type):
-    pool = context.application.bot_data["db_pool"]
-
-    async with pool.acquire() as conn:
-        books = await conn.fetch(
-            """
-            SELECT
-                b.book_id,
-                b.title,
-                b.subject,
-                b.publisher,
-                b.publication_year,
-                b.book_condition,
-                b.price,
-                b.description,
-                b.user_id,
-                (
-                    SELECT file_id
-                    FROM book_photos
-                    WHERE book_id = b.book_id
-                    ORDER BY photo_id
-                    LIMIT 1
-                ) AS photo
-            FROM books b
-            WHERE b.status = 'approved'
-            AND b.listing_type = $1
-            ORDER BY b.created_at DESC
-            LIMIT 20
-            """,
-            listing_type,
-        )
-
-    if not books:
-        await update.message.reply_text(
-            "فعلاً کتاب تأییدشده‌ای در این بخش وجود نداره.",
-            reply_markup=MAIN_KEYBOARD,
-        )
-        return
-
-    for book in books:
-        price = (
-            "🎁 رایگان"
-            if listing_type == "donation"
-            else f'{book["price"]:,} تومان'
-        )
-
-        caption = (
-            f'📚 {book["title"]}\n\n'
-            f'📖 موضوع: {book["subject"] or "نامشخص"}\n'
-            f'🏢 ناشر: {book["publisher"] or "نامشخص"}\n'
-            f'📅 سال چاپ: {book["publication_year"] or "نامشخص"}\n'
-            f'✨ وضعیت: {book["book_condition"] or "نامشخص"}\n'
-            f'💰 قیمت: {price}\n'
-            f'📝 توضیحات: {book["description"] or "ندارد"}\n\n'
-            f'🔖 کد کتاب: {book["book_id"]}\n'
-            f'👤 <a href="tg://user?id={book["user_id"]}">ارتباط با صاحب کتاب</a>'
-        )
-
-        if book["photo"]:
-            await update.message.reply_photo(
-                photo=book["photo"],
-                caption=caption,
-                parse_mode="HTML",
-            )
-        else:
-            await update.message.reply_text(
-                caption,
-                parse_mode="HTML",
-            )
-
-
-# ==================================================
-# کتاب‌های من
-# ==================================================
-
-async def show_my_books(update, context):
-    pool = context.application.bot_data["db_pool"]
-    user_id = update.effective_user.id
-
-    async with pool.acquire() as conn:
-        books = await conn.fetch(
-            """
-            SELECT book_id, title, listing_type, status, price
-            FROM books
-            WHERE user_id = $1
-            ORDER BY created_at DESC
-            LIMIT 30
-            """,
-            user_id,
-        )
-
-    if not books:
-        await update.message.reply_text(
-            "هنوز کتابی ثبت نکردی.",
-            reply_markup=MAIN_KEYBOARD,
-        )
-        return
-
-    for book in books:
-        status = {
-            "pending": "⏳ در انتظار تأیید",
-            "approved": "✅ تأیید شده",
-            "rejected": "❌ رد شده",
-        }.get(book["status"], "نامشخص")
-
-        kind = (
-            "🎁 اهدا"
-            if book["listing_type"] == "donation"
-            else "🛍️ فروش"
-        )
-
-        keyboard = InlineKeyboardMarkup([
-            [
-                InlineKeyboardButton(
-                    "🗑️ حذف آگهی",
-                    callback_data=f'delete:{book["book_id"]}',
-                )
-            ]
-        ])
-
-        await update.message.reply_text(
-            f'📚 {book["title"]}\n'
-            f'🔖 کد: {book["book_id"]}\n'
-            f'📌 نوع: {kind}\n'
-            f'💰 قیمت: {book["price"]:,} تومان\n'
-            f'📍 وضعیت: {status}',
-            reply_markup=keyboard,
-        )
-
-
-# ==================================================
-# پروفایل
-# ==================================================
-
-async def show_profile(update, context):
-    pool = context.application.bot_data["db_pool"]
-
-    async with pool.acquire() as conn:
-        user = await conn.fetchrow(
-            "SELECT * FROM users WHERE telegram_id = $1",
-            update.effective_user.id,
-        )
-
-    if not user:
-        await ensure_user(update, context)
-
-        async with pool.acquire() as conn:
-            user = await conn.fetchrow(
-                "SELECT * FROM users WHERE telegram_id = $1",
-                update.effective_user.id,
-            )
-
-    text = (
-        "👤 پروفایل من\n\n"
-        f'نام: {user["first_name"] or "-"}\n'
-        f'نام خانوادگی: {user["last_name"] or "-"}\n'
-        f'تلفن: {user["phone"] or "-"}\n'
-        f'استان: {user["province"] or "-"}\n'
-        f'شهرستان: {user["county"] or "-"}\n'
-        f'شهر یا روستا: {user["city"] or "-"}\n'
-        f'نشانی: {user["address"] or "-"}\n'
-        f'کد پستی: {user["postal_code"] or "-"}'
-    )
-
-    await update.message.reply_text(
-        text,
-        reply_markup=PROFILE_KEYBOARD,
-    )
-
-
-async def begin_profile_edit(update, context):
-    context.user_data["profile_state"] = {
-        "index": 0,
-    }
-
-    await update.message.reply_text(
-        f"✏️ {PROFILE_FIELDS[0][1]} رو وارد کن:",
-        reply_markup=CANCEL_KEYBOARD,
-    )
-
-
-async def handle_profile_input(update, context):
-    state = context.user_data.get("profile_state")
-
-    if not state:
-        return False
-
-    index = state["index"]
-
-    if index >= len(PROFILE_FIELDS):
-        context.user_data.pop("profile_state", None)
-        return True
-
-    column, label = PROFILE_FIELDS[index]
-    value = update.message.text.strip()
-
-    if not value:
-        await update.message.reply_text(
-            f"{label} نمی‌تونه خالی باشه."
-        )
-        return True
-
-    pool = context.application.bot_data["db_pool"]
-
-    async with pool.acquire() as conn:
-        await conn.execute(
-            f"""
-            UPDATE users
-            SET {column} = $1
-            WHERE telegram_id = $2
-            """,
-            value,
-            update.effective_user.id,
-        )
-
-    state["index"] += 1
-
-    if state["index"] >= len(PROFILE_FIELDS):
-        context.user_data.pop("profile_state", None)
-
-        await update.message.reply_text(
-            "✅ اطلاعات پروفایلت ذخیره شد.",
-            reply_markup=MAIN_KEYBOARD,
-        )
-    else:
-        next_label = PROFILE_FIELDS[state["index"]][1]
-
-        await update.message.reply_text(
-            f"حالا {next_label} رو وارد کن:",
-            reply_markup=CANCEL_KEYBOARD,
-        )
-
-    return True
-
-
-# ==================================================
-# پشتیبانی
-# ==================================================
-
-async def begin_support(update, context):
-    context.user_data["support_wait"] = True
-
-    await update.message.reply_text(
-        "💌 پیام خودت رو برای پشتیبانی بفرست:",
-        reply_markup=CANCEL_KEYBOARD,
-    )
-
-
-async def send_support_message(update, context):
-    pool = context.application.bot_data["db_pool"]
-    user_id = update.effective_user.id
-    message = update.message.text.strip()
-
-    async with pool.acquire() as conn:
-        support_id = await conn.fetchval(
-            """
-            INSERT INTO support_messages (user_id, message)
-            VALUES ($1, $2)
-            RETURNING support_id
-            """,
-            user_id,
-            message,
-        )
-
-        admins = await conn.fetch(
-            "SELECT telegram_id FROM admins"
-        )
-
-    context.user_data.pop("support_wait", None)
-
-    for admin in admins:
-        try:
-            await context.bot.send_message(
-                chat_id=admin["telegram_id"],
-                text=(
-                    "💌 پیام جدید پشتیبانی\n\n"
-                    f"🔖 کد پیام: {support_id}\n"
-                    f"🆔 شناسه کاربر: {user_id}\n\n"
-                    f"{message}"
-                ),
-                reply_markup=InlineKeyboardMarkup([
-                    [
-                        InlineKeyboardButton(
-                            "✉️ پاسخ به کاربر",
-                            callback_data=f'supportreply:{user_id}',
-                        )
-                    ]
-                ]),
-            )
-        except Exception:
-            logger.exception("ارسال پیام پشتیبانی به مدیر ناموفق بود.")
-
-    await update.message.reply_text(
-        "✅ پیام تو برای پشتیبانی ارسال شد.",
-        reply_markup=MAIN_KEYBOARD,
-    )
-
-
-
-
-async def handle_admin_support_reply(update, context, user_id):
-    query = update.callback_query
-
-    if not await is_admin(
-        query.from_user.id,
-        context.application.bot_data.get("db_pool"),
-    ):
-        return
-
-    context.user_data["support_reply_user"] = user_id
-
-    await query.message.reply_text(
-        "✍️ پاسخ خودت رو برای کاربر بنویس:",
-        reply_markup=CANCEL_KEYBOARD,
-    )
-    
-async def send_admin_support_reply(update, context):
-    user_id = context.user_data.get("support_reply_user")
-
-    if not user_id:
-        return False
-
-    message = update.message.text.strip()
-
-    try:
-        await context.bot.send_message(
-            chat_id=user_id,
-            text=f"💌 پاسخ پشتیبانی:\n\n{message}",
-        )
-    except Exception:
-        logger.exception("ارسال پاسخ پشتیبانی ناموفق بود.")
-
-        await update.message.reply_text(
-            "❌ ارسال پاسخ انجام نشد."
-        )
-        return True
-
-    context.user_data.pop("support_reply_user", None)
-
-    await update.message.reply_text(
-        "✅ پاسخ برای کاربر ارسال شد.",
-        reply_markup=MAIN_KEYBOARD,
+    logger.info(
+        f"کتاب {book_id} توسط مدیر رد شد."
     )
 
     return True
-
-
-# ==================================================
-# دکمه‌های داخلی
-# ==================================================
-
-async def on_callback(update, context):
-    query = update.callback_query
-    await query.answer()
-
-    try:
-        action, value = query.data.split(":")
-        value = int(value)
-    except (ValueError, AttributeError):
-        return
-
-    pool = context.application.bot_data["db_pool"]
-
-    if action == "delete":
-        async with pool.acquire() as conn:
-            deleted = await conn.fetchval(
-                """
-                DELETE FROM books
-                WHERE book_id = $1
-                AND user_id = $2
-                RETURNING book_id
-                """,
-                value,
-                query.from_user.id,
-            )
-
-        if deleted:
-            await query.edit_message_text(
-                "🗑️ آگهی با موفقیت حذف شد."
-            )
-        else:
-            await query.message.reply_text(
-                "این آگهی متعلق به تو نیست یا قبلاً حذف شده."
-            )
-
-    elif action == "supportreply":
-        await handle_admin_support_reply(
-            update,
-            context,
-            value,
-        )
-
-
-# ==================================================
-# مدیریت پیام‌های متنی
-# ==================================================
-
-async def on_message(update, context):
-    text = update.message.text.strip()
-
-    if text == "❌ لغو":
-        clear_user_states(context)
-
-        await update.message.reply_text(
-            "عملیات لغو شد.",
-            reply_markup=MAIN_KEYBOARD,
-        )
-        return
-
-    if await send_admin_support_reply(update, context):
-        return
-
-    if context.user_data.get("rejecting_book_id"):
-        await reject_book(update, context, text)
-        return
-
-    if await handle_profile_input(update, context):
-        return
-
-    if context.user_data.get("support_wait"):
-        await send_support_message(update, context)
-        return
-
-    draft = context.user_data.get("book_draft")
-
-    if draft:
-        state = draft.get("state")
-
-        if state == "await_type":
-            if text == "🎁 اهدای رایگان":
-                draft["listing_type"] = "donation"
-                draft["details"]["price"] = 0
-
-            elif text == "🛍️ فروش کتاب":
-                draft["listing_type"] = "sale"
-
-            else:
-                await update.message.reply_text(
-                    "لطفاً یکی از دو نوع ثبت رو انتخاب کن.",
-                    reply_markup=TYPE_KEYBOARD,
-                )
-                return
-
-            await begin_method(update, context)
-            return
-
-        if state == "await_method":
-            if text == "📝 ثبت یک‌جای اطلاعات":
-                draft["state"] = "await_all_details"
-
-                example = (
-                    "نام کتاب: ریاضی یازدهم\n"
-                    "موضوع: ریاضی\n"
-                    "ناشر: خیلی سبز\n"
-                    "سال چاپ: ۱۴۰۵\n"
-                    "وضعیت کتاب: تمیز\n"
-                )
-
-                if draft["listing_type"] == "sale":
-                    example += "قیمت فروش: ۲۰۰۰۰۰\n"
-
-                example += "توضیحات: -"
-
-                await update.message.reply_text(
-                    "تمام مشخصات رو با همین قالب در یک پیام بفرست:\n\n"
-                    + example,
-                    reply_markup=CANCEL_KEYBOARD,
-                )
-                return
-
-            if text == "✍️ ثبت مرحله‌به‌مرحله":
-                await begin_step_registration(update, context)
-                return
-
-        if state == "await_all_details":
-            details, missing, error = parse_all_details(
-                text,
-                draft["listing_type"],
-            )
-
-            if error == "missing":
-                await update.message.reply_text(
-                    "این اطلاعات ناقصه:\n"
-                    + "\n".join(missing)
-                    + "\n\nلطفاً همه مشخصات رو دوباره بفرست."
-                )
-                return
-
-            if error == "year":
-                await update.message.reply_text(
-                    "سال چاپ معتبر نیست. دوباره وارد کن."
-                )
-                return
-
-            if error == "price":
-                await update.message.reply_text(
-                    "قیمت فروش باید عددی و بیشتر از صفر باشه."
-                )
-                return
-
-            draft["details"] = details
-            await begin_media_step(update, context)
-            return
-
-        if state == "await_step":
-            field = draft["steps"][draft["step_index"]]
-            value = text.strip()
-
-            if field == "publication_year":
-                value = normalize_year(value)
-
-                if value is None:
-                    await update.message.reply_text(
-                        "سال چاپ معتبر نیست. دوباره وارد کن."
-                    )
-                    return
-
-            if field == "price":
-                value = parse_number(value)
-
-                if value is None or value <= 0:
-                    await update.message.reply_text(
-                        "قیمت باید عددی و بیشتر از صفر باشه."
-                    )
-                    return
-
-            if field == "description" and value in ("-", "ـ"):
-                value = ""
-
-            draft["details"][field] = value
-
-            await next_step(update, context)
-            return
-
-        if state == "await_media":
-            if text == "✅ پایان و ثبت کتاب":
-                await save_book(update, context)
-                return
-
-            await update.message.reply_text(
-                "لطفاً عکس یا ویدئوهای کتاب رو بفرست؛ "
-                "برای پایان، دکمه پایان و ثبت کتاب رو بزن."
-            )
-            return
-
-    if text == "✨ ثبت کتاب برای اهدا یا فروش":
-        await begin_registration(update, context)
-
-    elif text == "🎁 دیوار مهربانی | اهدای رایگان کتاب":
-        await show_listings(update, context, "donation")
-
-    elif text == "🛍️ بازار کتاب | خرید و فروش":
-        await show_listings(update, context, "sale")
-
-    elif text == "📚 کتاب‌های من":
-        await show_my_books(update, context)
-
-    elif text == "👤 پروفایل من":
-        await show_profile(update, context)
-
-    elif text == "✏️ ویرایش پروفایل":
-        await begin_profile_edit(update, context)
-
-    elif text == "🔙 بازگشت به منوی اصلی":
-        clear_user_states(context)
-
-        await update.message.reply_text(
-            "منوی اصلی:",
-            reply_markup=MAIN_KEYBOARD,
-        )
-
-    elif text == "💌 پشتیبانی":
-        await begin_support(update, context)
-
-    else:
-        await update.message.reply_text(
-            "لطفاً یکی از گزینه‌های منو رو انتخاب کن.",
-            reply_markup=MAIN_KEYBOARD,
-        )
-
-
-# ==================================================
+    # ==================================================
 # دریافت عکس و ویدئو
 # ==================================================
 
@@ -1411,6 +835,12 @@ async def on_media(update, context):
     else:
         return
 
+    if len(draft["media"]) >= 15:
+        await update.message.reply_text(
+            "حداکثر ۱۵ فایل رسانه‌ای می‌تونی ارسال کنی."
+        )
+        return
+
     draft["media"].append({
         "file_id": file_id,
         "type": media_type,
@@ -1426,20 +856,706 @@ async def on_media(update, context):
         if item["type"] == "video_note"
     )
 
+    videos = sum(
+        1 for item in draft["media"]
+        if item["type"] == "video"
+    )
+
     await update.message.reply_text(
-        "✅ فایل دریافت شد.\n"
-        f"📸 عکس‌ها: {photos}/2\n"
-        f"🎥 ویدئومسیج‌ها: {notes}/1"
+        "✅ فایل دریافت شد.\n\n"
+        f"📸 عکس‌ها: {photos}\n"
+        f"🎥 ویدئومسیج‌ها: {notes}\n"
+        f"📹 ویدئوهای معمولی: {videos}\n\n"
+        "بعد از تکمیل شرایط، روی پایان و ثبت کتاب بزن.",
+        reply_markup=FINISH_KEYBOARD,
     )
 
 
 # ==================================================
-# مدیریت خطاها
+# نمایش کتاب‌ها
 # ==================================================
 
-async def on_error(update, context):
-    logger.exception(
-        "خطای پیش‌بینی‌نشده در ربات",
-        exc_info=context.error,
+async def show_books(update, context, listing_type):
+    pool = context.application.bot_data["db_pool"]
+
+    async with pool.acquire() as conn:
+        books = await conn.fetch(
+            """
+            SELECT
+                b.book_id,
+                b.title,
+                b.subject,
+                b.publisher,
+                b.publication_year,
+                b.book_condition,
+                b.price,
+                b.description,
+                (
+                    SELECT file_id
+                    FROM book_photos p
+                    WHERE p.book_id = b.book_id
+                    ORDER BY p.photo_id
+                    LIMIT 1
+                ) AS photo
+            FROM books b
+            WHERE b.status = 'approved'
+            AND b.listing_type = $1
+            ORDER BY b.created_at DESC
+            LIMIT 30
+            """,
+            listing_type,
         )
-        
+
+    if not books:
+        await update.message.reply_text(
+            "📚 فعلاً کتاب تأییدشده‌ای در این بخش وجود نداره.",
+            reply_markup=MAIN_KEYBOARD,
+        )
+        return
+
+    for book in books:
+        price = (
+            "🎁 رایگان"
+            if listing_type == "donation"
+            else f'{book["price"]:,} تومان'
+        )
+
+        caption = (
+            f'📚 {book["title"]}\n\n'
+            f'📖 موضوع: {book["subject"] or "نامشخص"}\n'
+            f'🏢 ناشر: {book["publisher"] or "نامشخص"}\n'
+            f'📅 سال چاپ: {book["publication_year"] or "نامشخص"}\n'
+            f'✨ وضعیت: {book["book_condition"] or "نامشخص"}\n'
+            f'💰 قیمت: {price}\n'
+            f'📝 توضیحات: {book["description"] or "ندارد"}\n'
+            f'🔖 کد کتاب: {book["book_id"]}'
+        )
+
+        if book["photo"]:
+            await update.message.reply_photo(
+                photo=book["photo"],
+                caption=caption,
+            )
+        else:
+            await update.message.reply_text(caption)
+
+
+# ==================================================
+# نمایش کتاب‌های کاربر
+# ==================================================
+
+async def my_books(update, context):
+    user_id = update.effective_user.id
+    pool = context.application.bot_data["db_pool"]
+
+    async with pool.acquire() as conn:
+        books = await conn.fetch(
+            """
+            SELECT book_id, title, listing_type, status,
+                   rejection_reason, price
+            FROM books
+            WHERE user_id = $1
+            ORDER BY created_at DESC
+            LIMIT 30
+            """,
+            user_id,
+        )
+
+    if not books:
+        await update.message.reply_text(
+            "📚 هنوز کتابی ثبت نکردی.",
+            reply_markup=MAIN_KEYBOARD,
+        )
+        return
+
+    for book in books:
+        statuses = {
+            "pending": "⏳ در انتظار تأیید",
+            "approved": "✅ تأیید شده",
+            "rejected": "❌ رد شده",
+        }
+
+        kind = (
+            "🎁 اهدا"
+            if book["listing_type"] == "donation"
+            else "🛍️ فروش"
+        )
+
+        text = (
+            f'📚 {book["title"]}\n'
+            f'🔖 کد: {book["book_id"]}\n'
+            f'📌 نوع: {kind}\n'
+            f'📊 وضعیت: {statuses.get(book["status"], "نامشخص")}'
+        )
+
+        if book["listing_type"] == "sale":
+            text += f'\n💰 قیمت: {book["price"]:,} تومان'
+
+        if book["rejection_reason"]:
+            text += (
+                "\n\n📝 دلیل رد:\n"
+                f'{book["rejection_reason"]}'
+            )
+
+        keyboard = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton(
+                    "🗑️ حذف کتاب",
+                    callback_data=f'delete:{book["book_id"]}',
+                )
+            ]
+        ])
+
+        await update.message.reply_text(
+            text,
+            reply_markup=keyboard,
+        )
+
+
+# ==================================================
+# پروفایل کاربر
+# ==================================================
+
+async def show_profile(update, context):
+    user_id = update.effective_user.id
+    pool = context.application.bot_data["db_pool"]
+
+    async with pool.acquire() as conn:
+        user = await conn.fetchrow(
+            """
+            SELECT *
+            FROM users
+            WHERE telegram_id = $1
+            """,
+            user_id,
+        )
+
+    if not user:
+        await ensure_user(update, context)
+
+        async with pool.acquire() as conn:
+            user = await conn.fetchrow(
+                """
+                SELECT *
+                FROM users
+                WHERE telegram_id = $1
+                """,
+                user_id,
+            )
+
+    text = (
+        "👤 پروفایل من\n\n"
+        f'نام: {user["first_name"] or "-"}\n'
+        f'نام خانوادگی: {user["last_name"] or "-"}\n'
+        f'تلفن: {user["phone"] or "-"}\n'
+        f'استان: {user["province"] or "-"}\n'
+        f'شهرستان: {user["county"] or "-"}\n'
+        f'شهر یا روستا: {user["city"] or "-"}\n'
+        f'نشانی: {user["address"] or "-"}\n'
+        f'کد پستی: {user["postal_code"] or "-"}'
+    )
+
+    await update.message.reply_text(
+        text,
+        reply_markup=PROFILE_KEYBOARD,
+    )
+
+
+async def begin_profile_edit(update, context):
+    context.user_data["profile_state"] = {
+        "index": 0,
+    }
+
+    await update.message.reply_text(
+        "✏️ ویرایش پروفایل شروع شد.\n\n"
+        f"لطفاً {PROFILE_FIELDS[0][1]} رو وارد کن:",
+        reply_markup=CANCEL_KEYBOARD,
+    )
+
+
+async def save_profile_step(update, context):
+    state = context.user_data.get("profile_state")
+
+    if not state:
+        return False
+
+    index = state["index"]
+
+    if index >= len(PROFILE_FIELDS):
+        context.user_data.pop("profile_state", None)
+        return False
+
+    field, label = PROFILE_FIELDS[index]
+    value = update.message.text.strip()
+
+    if not value:
+        await update.message.reply_text(
+            f"{label} نمی‌تونه خالی باشه."
+        )
+        return True
+
+    if field == "postal_code":
+        digits = convert_digits(value).replace(" ", "")
+
+        if not digits.isdigit() or len(digits) != 10:
+            await update.message.reply_text(
+                "کد پستی باید ۱۰ رقم باشه."
+            )
+            return True
+
+        value = digits
+
+    user_id = update.effective_user.id
+    pool = context.application.bot_data["db_pool"]
+
+    async with pool.acquire() as conn:
+        await conn.execute(
+            f"""
+            UPDATE users
+            SET {field} = $1
+            WHERE telegram_id = $2
+            """,
+            value,
+            user_id,
+        )
+
+    state["index"] += 1
+
+    if state["index"] >= len(PROFILE_FIELDS):
+        context.user_data.pop("profile_state", None)
+
+        await update.message.reply_text(
+            "✅ پروفایلت با موفقیت به‌روزرسانی شد.",
+            reply_markup=MAIN_KEYBOARD,
+        )
+        return True
+
+    next_field, next_label = PROFILE_FIELDS[state["index"]]
+
+    await update.message.reply_text(
+        f"حالا {next_label} رو وارد کن:",
+        reply_markup=CANCEL_KEYBOARD,
+    )
+
+    return True
+
+
+# ==================================================
+# پشتیبانی
+# ==================================================
+
+async def begin_support(update, context):
+    context.user_data["support_wait"] = True
+
+    await update.message.reply_text(
+        "💌 پیام خودت رو برای پشتیبانی بنویس.\n\n"
+        "پیامت برای مدیر ارسال می‌شه.",
+        reply_markup=CANCEL_KEYBOARD,
+    )
+
+
+async def save_support_message(update, context):
+    if not context.user_data.get("support_wait"):
+        return False
+
+    message = update.message.text.strip()
+
+    if not message:
+        await update.message.reply_text(
+            "پیام نمی‌تونه خالی باشه."
+        )
+        return True
+
+    user = update.effective_user
+    pool = context.application.bot_data["db_pool"]
+
+    try:
+        async with pool.acquire() as conn:
+            support_id = await conn.fetchval(
+                """
+                INSERT INTO support_messages (
+                    user_id,
+                    message
+                )
+                VALUES ($1, $2)
+                RETURNING support_id
+                """,
+                user.id,
+                message,
+            )
+
+            admins = await conn.fetch(
+                "SELECT telegram_id FROM admins"
+            )
+
+        context.user_data.pop("support_wait", None)
+
+        await update.message.reply_text(
+            "✅ پیام تو برای پشتیبانی ثبت شد.",
+            reply_markup=MAIN_KEYBOARD,
+        )
+
+        keyboard = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton(
+                    "✉️ پاسخ به کاربر",
+                    callback_data=f"supportreply:{support_id}",
+                )
+            ]
+        ])
+
+        for admin in admins:
+            try:
+                await context.bot.send_message(
+                    chat_id=admin["telegram_id"],
+                    text=(
+                        "💌 پیام جدید پشتیبانی\n\n"
+                        f"🔖 شماره پیام: {support_id}\n"
+                        f"👤 نام: {user.full_name}\n"
+                        f"🆔 شناسه: {user.id}\n\n"
+                        f"📝 پیام:\n{message}"
+                    ),
+                    reply_markup=keyboard,
+                )
+            except Exception:
+                logger.exception(
+                    "ارسال پیام پشتیبانی به مدیر ناموفق بود."
+                )
+
+    except Exception:
+        logger.exception("خطا در ثبت پیام پشتیبانی")
+
+        await update.message.reply_text(
+            "❌ ثبت پیام با مشکل مواجه شد."
+        )
+
+    return True
+
+
+# ==================================================
+# مدیریت پاسخ پشتیبانی
+# ==================================================
+
+async def begin_support_reply(update, context, support_id):
+    query = update.callback_query
+    pool = context.application.bot_data["db_pool"]
+
+    if not await is_admin(query.from_user.id, pool):
+        await query.answer(
+            "اجازه دسترسی نداری.",
+            show_alert=True,
+        )
+        return
+
+    async with pool.acquire() as conn:
+        support = await conn.fetchrow(
+            """
+            SELECT support_id, user_id, answered
+            FROM support_messages
+            WHERE support_id = $1
+            """,
+            support_id,
+        )
+
+    if not support:
+        await query.answer(
+            "پیام پیدا نشد.",
+            show_alert=True,
+        )
+        return
+
+    if support["answered"]:
+        await query.answer(
+            "این پیام قبلاً پاسخ داده شده.",
+            show_alert=True,
+        )
+        return
+
+    context.user_data["support_reply_user"] = support_id
+
+    await query.answer()
+
+    await query.message.reply_text(
+        f"✉️ پاسخ پیام شماره {support_id} رو بنویس:"
+    )
+
+
+async def send_support_reply(update, context):
+    support_id = context.user_data.get("support_reply_user")
+
+    if not support_id:
+        return False
+
+    if not await is_admin(
+        update.effective_user.id,
+        context.application.bot_data.get("db_pool"),
+    ):
+        context.user_data.pop("support_reply_user", None)
+        await update.message.reply_text(
+            "⛔ اجازه انجام این عملیات رو نداری."
+        )
+        return True
+
+    answer = update.message.text.strip()
+
+    if not answer:
+        await update.message.reply_text(
+            "پاسخ نمی‌تونه خالی باشه."
+        )
+        return True
+
+    pool = context.application.bot_data["db_pool"]
+
+    async with pool.acquire() as conn:
+        support = await conn.fetchrow(
+            """
+            UPDATE support_messages
+            SET answered = TRUE
+            WHERE support_id = $1
+            AND answered = FALSE
+            RETURNING user_id
+            """,
+            support_id,
+        )
+
+    context.user_data.pop("support_reply_user", None)
+
+    if not support:
+        await update.message.reply_text(
+            "این پیام قبلاً پاسخ داده شده یا وجود نداره."
+        )
+        return True
+
+    try:
+        await context.bot.send_message(
+            chat_id=support["user_id"],
+            text=(
+                "💌 پاسخ پشتیبانی BookBridge:\n\n"
+                f"{answer}"
+            ),
+        )
+
+        await update.message.reply_text(
+            "✅ پاسخ با موفقیت ارسال شد."
+        )
+
+    except Exception:
+        logger.exception("ارسال پاسخ پشتیبانی ناموفق بود.")
+
+        await update.message.reply_text(
+            "❌ ارسال پاسخ به کاربر ناموفق بود."
+        )
+
+    return True
+
+
+# ==================================================
+# مدیریت دکمه‌های اینلاین
+# ==================================================
+
+async def on_callback(update, context):
+    query = update.callback_query
+
+    try:
+        action, value = query.data.split(":")
+        item_id = int(value)
+    except (ValueError, AttributeError):
+        await query.answer(
+            "درخواست نامعتبر است.",
+            show_alert=True,
+        )
+        return
+
+    if action == "supportreply":
+        await begin_support_reply(
+            update,
+            context,
+            item_id,
+        )
+        return
+
+    if action == "delete":
+        pool = context.application.bot_data["db_pool"]
+
+        async with pool.acquire() as conn:
+            book = await conn.fetchrow(
+                """
+                DELETE FROM books
+                WHERE book_id = $1
+                AND user_id = $2
+                RETURNING book_id
+                """,
+                item_id,
+                query.from_user.id,
+            )
+
+        if not book:
+            await query.answer(
+                "کتاب پیدا نشد یا متعلق به شما نیست.",
+                show_alert=True,
+            )
+            return
+
+        await query.answer(
+            "کتاب با موفقیت حذف شد."
+        )
+
+        try:
+            await query.message.edit_text(
+                "🗑️ این کتاب توسط صاحب آن حذف شد."
+            )
+        except Exception:
+            pass
+
+        logger.info(
+            f"کتاب {item_id} توسط کاربر {query.from_user.id} حذف شد."
+        )
+
+
+# ==================================================
+# دریافت پیام‌های متنی
+# ==================================================
+
+async def on_message(update, context):
+    if not update.message or not update.message.text:
+        return
+
+    text = update.message.text.strip()
+    user_id = update.effective_user.id
+
+    if text == "❌ لغو":
+        clear_user_states(context)
+
+        await update.message.reply_text(
+            "عملیات لغو شد.",
+            reply_markup=MAIN_KEYBOARD,
+        )
+        return
+
+    # پاسخ مدیر به پیام پشتیبانی
+    if context.user_data.get("support_reply_user"):
+        await send_support_reply(update, context)
+        return
+
+    # ثبت دلیل رد کتاب
+    if context.user_data.get("rejecting_book_id"):
+        await reject_book(update, context, text)
+        return
+
+    # ویرایش پروفایل
+    if context.user_data.get("profile_state"):
+        await save_profile_step(update, context)
+        return
+
+    # ارسال پیام پشتیبانی
+    if context.user_data.get("support_wait"):
+        await save_support_message(update, context)
+        return
+
+    # وضعیت ثبت کتاب
+    draft = context.user_data.get("book_draft")
+
+    if draft:
+        state = draft.get("state")
+
+        if state == "await_type":
+            if text == "🎁 اهدای رایگان":
+                draft["listing_type"] = "donation"
+
+            elif text == "🛍️ فروش کتاب":
+                draft["listing_type"] = "sale"
+
+            else:
+                await update.message.reply_text(
+                    "لطفاً یکی از دو نوع ثبت رو انتخاب کن."
+                )
+                return
+
+            await begin_method(update, context)
+            return
+
+        if state == "await_method":
+            if text == "📝 ثبت یک‌جای اطلاعات":
+                draft["state"] = "await_details"
+
+                await update.message.reply_text(
+                    "اطلاعات کتاب رو با این قالب بفرست:\n\n"
+                    "نام کتاب: ...\n"
+                    "موضوع: ...\n"
+                    "ناشر: ...\n"
+                    "سال چاپ: ...\n"
+                    "وضعیت کتاب: ...\n"
+                    "قیمت: ...\n"
+                    "توضیحات: ...\n\n"
+                    "برای کتاب اهدایی نیازی به نوشتن قیمت نیست.\n"
+                    "اگر توضیحی نداری، علامت - بذار.",
+                    reply_markup=CANCEL_KEYBOARD,
+                )
+                return
+
+            if text == "✍️ ثبت مرحله‌به‌مرحله":
+                await begin_step_registration(
+                    update,
+                    context,
+                )
+                return
+
+            await update.message.reply_text(
+                "لطفاً روش ثبت اطلاعات رو انتخاب کن."
+            )
+            return
+
+        if state == "await_details":
+            details, missing, error = parse_all_details(
+                text,
+                draft["listing_type"],
+            )
+
+            if error == "missing":
+                await update.message.reply_text(
+                    "⚠️ بعضی اطلاعات وارد نشده:\n"
+                    + "\n".join(missing)
+                )
+                return
+
+            if error == "year":
+                await update.message.reply_text(
+                    "سال چاپ معتبر نیست."
+                )
+                return
+
+            if error == "price":
+                await update.message.reply_text(
+                    "قیمت باید عددی و بیشتر از صفر باشه."
+                )
+                return
+
+            draft["details"] = details
+
+            await begin_media_step(update, context)
+            return
+
+        if state == "await_step":
+            field = draft["steps"][draft["step_index"]]
+
+            if not text:
+                await update.message.reply_text(
+                    "این قسمت نمی‌تونه خالی باشه."
+                )
+                return
+
+            if field == "publication_year":
+                value = normalize_year(text)
+
+                if value is None:
+                    await update.message.reply_text(
+                        "سال چاپ معتبر نیست. دوباره وارد کن."
+                    )
+                    return
+
+            elif field == "price":
+                value = parse_number(text)
+
+                if value is None or value <= 0:
+                    await update.message.reply_text(
+                       
