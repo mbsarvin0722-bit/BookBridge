@@ -363,8 +363,7 @@ async def publish_book_to_channel(context, book_id):
         raise RuntimeError("اتصال دیتابیس برقرار نیست.")
     async with pool.acquire() as conn:
         book = await conn.fetchrow(
-            """SELECT b.*, u.first_name, u.last_name, u.telegram_id, u.phone
-               FROM books b LEFT JOIN users u ON u.telegram_id=b.user_id
+            """SELECT b.* FROM books b
                WHERE b.book_id=$1 AND b.status='approved'""", book_id
         )
         media = await conn.fetch(
@@ -374,14 +373,13 @@ async def publish_book_to_channel(context, book_id):
         raise ValueError("کتاب تأییدشده پیدا نشد.")
     kind = "🎁 اهدای رایگان" if book["listing_type"] == "donation" else "🛍️ فروش کتاب"
     price = "رایگان" if book["listing_type"] == "donation" else f'{book["price"]:,} تومان'
-    owner_name = f'{book["first_name"] or ""} {book["last_name"] or ""}'.strip() or "کاربر BookLoop"
     caption = (
         f"📚 {book['title']}\n\n🔖 کد آگهی: {book_id}\n📌 نوع آگهی: {kind}\n"
         f"📖 موضوع: {book['subject'] or 'ثبت نشده'}\n🏢 ناشر: {book['publisher'] or 'ثبت نشده'}\n"
         f"📅 سال چاپ: {book['publication_year'] or 'ثبت نشده'}\n"
         f"✨ وضعیت کتاب: {book['book_condition'] or 'ثبت نشده'}\n💰 قیمت: {price}\n"
         f"📝 توضیحات: {book['description'] or 'بدون توضیحات'}\n\n"
-        f"👤 ثبت‌کننده: {owner_name}\n\n📚 BookLoop | سفر کتاب"
+        "📚 BookLoop | سفر کتاب"
     )
     photos = [x["file_id"] for x in media if x["media_type"] == "photo"]
     videos = [x for x in media if x["media_type"] in ("video", "video_note")]
@@ -474,18 +472,15 @@ async def show_books(update, context, listing_type):
     pool = context.application.bot_data.get("db_pool")
     if not pool:
         await update.message.reply_text("ارتباط با دیتابیس برقرار نیست.")
-      return
-    async with pool.acquire() as conn:    
+        return
+    async with pool.acquire() as conn:
         books = await conn.fetch(
-                """
-                SELECT b.*, u.first_name, u.last_name, u.telegram_id
-                FROM books b
-                LEFT JOIN users u ON u.telegram_id = b.user_id
-                WHERE b.status = 'approved'
-                AND b.listing_type = $1
-                ORDER BY b.created_at DESC
-                LIMIT 20
-                """,
-                listing_type,
-            )
-        
+            """SELECT book_id, listing_type, title, subject, publisher,
+                      publication_year, book_condition, price, description
+               FROM books
+               WHERE status='approved' AND listing_type=$1
+               ORDER BY created_at DESC LIMIT 20""",
+            listing_type,
+        )
+    if not books:
+        await update.message.reply_text("فعلاً کتابی در این بخش ثبت نشده.", reply_markup=MAIN
