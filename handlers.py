@@ -1098,21 +1098,24 @@ async def send_support_message(update, context):
     )
 
 
+
+
 async def handle_admin_support_reply(update, context, user_id):
+    query = update.callback_query
+
     if not await is_admin(
-        update.effective_user.id,
+        query.from_user.id,
         context.application.bot_data.get("db_pool"),
     ):
         return
 
     context.user_data["support_reply_user"] = user_id
 
-    await update.message.reply_text(
+    await query.message.reply_text(
         "✍️ پاسخ خودت رو برای کاربر بنویس:",
         reply_markup=CANCEL_KEYBOARD,
     )
-
-
+    
 async def send_admin_support_reply(update, context):
     user_id = context.user_data.get("support_reply_user")
 
