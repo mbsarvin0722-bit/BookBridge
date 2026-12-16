@@ -1,8 +1,28 @@
 
-from telegram.ext import Application, CommandHandler, MessageHandler, filters
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    MessageHandler,
+    CallbackQueryHandler,
+    filters,
+)
+
 from config import BOT_TOKEN
-from handlers import start, on_message, on_media, on_error
-from database import connect_database, close_database, init_database
+
+from handlers import (
+    start,
+    on_message,
+    on_media,
+    on_error,
+    admin_decision,
+)
+
+from database import (
+    connect_database,
+    close_database,
+    init_database,
+)
+
 from logger import logger
 
 
@@ -33,8 +53,20 @@ def build_application() -> Application:
         .build()
     )
 
-    application.add_handler(CommandHandler("start", start))
+    # دستور شروع ربات
+    application.add_handler(
+        CommandHandler("start", start)
+    )
 
+    # دکمه‌های تأیید و رد کتاب توسط مدیر
+    application.add_handler(
+        CallbackQueryHandler(
+            admin_decision,
+            pattern=r"^(approve|reject):\d+$"
+        )
+    )
+
+    # دریافت عکس، ویدیو و ویدیو مسیج
     application.add_handler(
         MessageHandler(
             filters.PHOTO | filters.VIDEO | filters.VIDEO_NOTE,
@@ -42,6 +74,7 @@ def build_application() -> Application:
         )
     )
 
+    # دریافت پیام‌های متنی
     application.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
@@ -51,6 +84,7 @@ def build_application() -> Application:
 
     application.add_error_handler(on_error)
 
-    logger.info("هندلرها با موفقیت ثبت شدند.")
+    logger.info("تمام هندلرهای ربات با موفقیت ثبت شدند.")
+
     return application
     
