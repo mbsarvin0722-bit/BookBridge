@@ -476,7 +476,15 @@ async def show_books(update, context, listing_type):
         await update.message.reply_text("ارتباط با دیتابیس برقرار نیست.")
         return
     async with pool.acquire() as conn:
-        books = await conn.fetch(
-            """SELECT b.*, u.first_name, u.last_name, u.telegram_id
-               FROM books b LEFT JOIN users u ON u.telegram_id=b.user_id
-               WHERE b.status='approved' AND b.l
+    books = await conn.fetch(
+        """
+        SELECT b.*, u.first_name, u.last_name, u.telegram_id
+        FROM books b
+        LEFT JOIN users u ON u.telegram_id = b.user_id
+        WHERE b.status = 'approved'
+        AND b.listing_type = $1
+        ORDER BY b.created_at DESC
+        LIMIT 20
+        """,
+        listing_type,
+        )
