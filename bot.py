@@ -1,4 +1,3 @@
-
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -15,6 +14,7 @@ from handlers import (
     on_media,
     on_error,
     admin_decision,
+    on_callback,
 )
 
 from database import (
@@ -34,7 +34,7 @@ async def post_init(application: Application) -> None:
 
     await init_database(pool)
 
-    logger.info("ساخت جدول‌های دیتابیس با موفقیت انجام شد.")
+    logger.info("ساخت جدول‌های دیتابیس انجام شد.")
 
 
 async def post_shutdown(application: Application) -> None:
@@ -53,12 +53,10 @@ def build_application() -> Application:
         .build()
     )
 
-    # دستور شروع ربات
     application.add_handler(
         CommandHandler("start", start)
     )
 
-    # دکمه‌های تأیید و رد کتاب توسط مدیر
     application.add_handler(
         CallbackQueryHandler(
             admin_decision,
@@ -66,7 +64,13 @@ def build_application() -> Application:
         )
     )
 
-    # دریافت عکس، ویدیو و ویدیو مسیج
+    application.add_handler(
+        CallbackQueryHandler(
+            on_callback,
+            pattern=r"^(delete|supportreply):\d+$"
+        )
+    )
+
     application.add_handler(
         MessageHandler(
             filters.PHOTO | filters.VIDEO | filters.VIDEO_NOTE,
@@ -74,7 +78,6 @@ def build_application() -> Application:
         )
     )
 
-    # دریافت پیام‌های متنی
     application.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
@@ -84,7 +87,6 @@ def build_application() -> Application:
 
     application.add_error_handler(on_error)
 
-    logger.info("تمام هندلرهای ربات با موفقیت ثبت شدند.")
+    logger.info("هندلرهای ربات ثبت شدند.")
 
     return application
-    
