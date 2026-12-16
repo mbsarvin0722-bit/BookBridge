@@ -90,7 +90,9 @@ def clear_user_states(context):
 
 async def is_admin(user_id, pool):
     if not pool:
-        return False
+        return user_id == ADMIN_ID
+    if user_id == ADMIN_ID:
+        return True
     async with pool.acquire() as conn:
         return bool(await conn.fetchval(
             "SELECT EXISTS (SELECT 1 FROM admins WHERE telegram_id = $1)", user_id
@@ -130,7 +132,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     clear_user_states(context)
     await ensure_user(update, context)
     await update.message.reply_text(
-        "🌼 به bookloop خوش اومدی!\n\n"
+        "🌼 به ربات BookLoop خوش اومدی!\n\n"
         "اینجا می‌تونی کتاب‌هات رو رایگان اهدا کنی "
         "یا کتاب‌های موردنیازت رو بخری و بفروشی.\n\n"
         "از منوی زیر بخش موردنظرت رو انتخاب کن:",
@@ -339,8 +341,9 @@ async def notify_admins(context, book_id):
         InlineKeyboardButton("❌ رد", callback_data=f"reject:{book_id}"),
     ]])
     sent = 0
-    for admin in admins:
-        admin_id = admin["telegram_id"]
+    admin_ids = {row["telegram_id"] for row in admins}
+    admin_ids.add(ADMIN_ID)
+    for admin_id in admin_ids:
         try:
             await context.bot.send_message(chat_id=admin_id, text=text, reply_markup=keyboard)
             sent += 1
@@ -363,44 +366,20 @@ async def publish_book_to_channel(context, book_id):
         raise RuntimeError("اتصال دیتابیس برقرار نیست.")
     async with pool.acquire() as conn:
         book = await conn.fetchrow(
-            """SELECT b.* FROM books b
-               WHERE b.book_id=$1 AND b.status='approved'""", book_id
+            """SELECT b.book_id, b.user_id, b.listing_type, b.title, b.subject,
+                      b.publisher, b.publication_year, b.book_condition, b.price, b.description
+               FROM books b WHERE b.book_id=$1 AND b.status='approved'""",
+            book_id,
         )
         media = await conn.fetch(
-            "SELECT file_id, media_type FROM book_media WHERE book_id=$1 ORDER BY media_id", book_id
+            "SELECT file_id, media_type FROM book_media WHERE book_id=$1 ORDER BY media_id",
+            book_id,
         )
     if not book:
         raise ValueError("کتاب تأییدشده پیدا نشد.")
-    kind = "🎁 اهدای رایگان" if book["listing_type"] == "donation" else "🛍️ فروش کتاب"
-    price = "رایگان" if book["listing_type"] == "donation" else f'{book["price"]:,} تومان'
-    caption = (
-        f"📚 {book['title']}\n\n🔖 کد آگهی: {book_id}\n📌 نوع آگهی: {kind}\n"
-        f"📖 موضوع: {book['subject'] or 'ثبت نشده'}\n🏢 ناشر: {book['publisher'] or 'ثبت نشده'}\n"
-        f"📅 سال چاپ: {book['publication_year'] or 'ثبت نشده'}\n"
-        f"✨ وضعیت کتاب: {book['book_condition'] or 'ثبت نشده'}\n💰 قیمت: {price}\n"
-        f"📝 توضیحات: {book['description'] or 'بدون توضیحات'}\n\n"
-        "📚 BookLoop | سفر کتاب"
-    )
-    photos = [x["file_id"] for x in media if x["media_type"] == "photo"]
-    videos = [x for x in media if x["media_type"] in ("video", "video_note")]
-    if photos:
-        # آلبوم تلگرام حداکثر ۱۰ رسانه دارد؛ کپشن روی عکس اول قرار می‌گیرد.
-        photo_group = photos[:10]
-        if len(photo_group) == 1:
-            await context.bot.send_photo(CHANNEL_ID, photo_group[0], caption=caption)
-        else:
-            from telegram import InputMediaPhoto
-            group = [InputMediaPhoto(p, caption=caption if i == 0 else None) for i, p in enumerate(photo_group)]
-            await context.bot.send_media_group(CHANNEL_ID, group)
-        for extra in photos[10:]:
-            await context.bot.send_photo(CHANNEL_ID, extra)
-    else:
-        await context.bot.send_message(CHANNEL_ID, caption)
-    for item in videos:
-        if item["media_type"] == "video":
-            await context.bot.send_video(CHANNEL_ID, item["file_id"])
-        else:
-            await context.bot.send_video_note(CHANNEL_ID, item["file_id"])
+    # فقط مشخصات کتاب و رسانه‌های آن منتشر می‌شوند؛ نام، تلفن، نشانی و شناسه
+    # صاحب کتاب در متن آگهی قرار نمی‌گیرد. دکمه تماس، لینک خصوصی تلگرام است.
+    await send_book_card(CHANNEL_ID, context, book, media, include_contact=True)
 
 
 async def admin_decision(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -468,19 +447,44 @@ async def reject_book(update, context, book_id, reason):
     await update.message.reply_text(f"آگهی {book_id} رد شد.")
 
 
-async def show_books(update, context, listing_type):
-    pool = context.application.bot_data.get("db_pool")
-    if not pool:
-        await update.message.reply_text("ارتباط با دیتابیس برقرار نیست.")
-        return
-    async with pool.acquire() as conn:
-        books = await conn.fetch(
-            """SELECT book_id, listing_type, title, subject, publisher,
-                      publication_year, book_condition, price, description
-               FROM books
-               WHERE status='approved' AND listing_type=$1
-               ORDER BY created_at DESC LIMIT 20""",
-            listing_type,
-        )
-    if not books:
-        await update.message.reply_text("فعلاً کتابی در این بخش ثبت نشده.", reply_markup=MAIN
+async def send_book_card(target, context, book, media=None, include_contact=True):
+    """ارسال کارت کتاب؛ بدون نمایش اطلاعات شخصی صاحب کتاب."""
+    media = media or []
+    book_id = book["book_id"]
+    kind = "🎁 اهدای رایگان" if book["listing_type"] == "donation" else "🛍️ فروش کتاب"
+    price = "رایگان" if book["listing_type"] == "donation" else f'{int(book["price"] or 0):,} تومان'
+    caption = (
+        f"📚 {book['title']}\n\n"
+        f"🔖 کد آگهی: {book_id}\n"
+        f"📌 نوع آگهی: {kind}\n"
+        f"📖 موضوع: {book.get('subject') or 'ثبت نشده'}\n"
+        f"🏢 ناشر: {book.get('publisher') or 'ثبت نشده'}\n"
+        f"📅 سال چاپ: {book.get('publication_year') or 'ثبت نشده'}\n"
+        f"✨ وضعیت کتاب: {book.get('book_condition') or 'ثبت نشده'}\n"
+        f"💰 قیمت: {price}\n"
+        f"📝 توضیحات: {book.get('description') or 'بدون توضیحات'}\n\n"
+        "📚 BookLoop | سفر کتاب"
+    )
+    photos = [x["file_id"] for x in media if x["media_type"] == "photo"]
+    videos = [x for x in media if x["media_type"] in ("video", "video_note")]
+    chat_id = target
+
+    if photos:
+        from telegram import InputMediaPhoto
+        first_group = photos[:10]
+        if len(first_group) == 1:
+            await context.bot.send_photo(chat_id=chat_id, photo=first_group[0], caption=caption)
+        else:
+            album = [
+                InputMediaPhoto(photo, caption=caption if index == 0 else None)
+                for index, photo in enumerate(first_group)
+            ]
+            await context.bot.send_media_group(chat_id=chat_id, media=album)
+        for photo in photos[10:]:
+            await context.bot.send_photo(chat_id=chat_id, photo=photo)
+    else:
+        await context.bot.send_message(chat_id=chat_id, text=caption)
+
+    for item in videos:
+        if item["media_type"] == "video":
+            await context.
