@@ -244,12 +244,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await ensure_user(update, context)
 
     await update.message.reply_text(
-        "🌸 به BookLoop خوش اومدی!\n\n"
-        "اینجا می‌تونی کتاب‌هات رو رایگان اهدا کنی "
-        "یا کتاب‌های موردنیازت رو بخری و بفروشی.\n\n"
-        "از منوی زیر بخش موردنظرت رو انتخاب کن:",
-        reply_markup=MAIN_KEYBOARD,
-    )
+    "🌼 به bookloop خوش اومدی!\n\n"
+    "اینجا می‌تونی کتاب‌هات رو رایگان اهدا کنی "
+    "یا کتاب‌های موردنیازت رو بخری و بفروشی.\n\n"
+    "از منوی زیر بخش موردنظرت رو انتخاب کن:",
+    reply_markup=MAIN_KEYBOARD,
+)
+
 
 
 # ==================================================
