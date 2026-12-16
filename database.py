@@ -60,8 +60,12 @@ async def init_database(pool):
                 price BIGINT DEFAULT 0,
                 description TEXT,
                 status TEXT DEFAULT 'pending',
+                rejection_reason TEXT,
                 created_at TIMESTAMPTZ DEFAULT NOW()
             );
+
+            ALTER TABLE books
+            ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
 
             CREATE TABLE IF NOT EXISTS book_photos (
                 photo_id BIGSERIAL PRIMARY KEY,
