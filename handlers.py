@@ -24,11 +24,13 @@ MAIN_MENU = [
 ]
 
 MAIN_KEYBOARD = ReplyKeyboardMarkup(
-    MAIN_MENU, resize_keyboard=True
+    MAIN_MENU,
+    resize_keyboard=True,
 )
 
 CANCEL_KEYBOARD = ReplyKeyboardMarkup(
-    [["❌ لغو"]], resize_keyboard=True
+    [["❌ لغو"]],
+    resize_keyboard=True,
 )
 
 TYPE_KEYBOARD = ReplyKeyboardMarkup(
@@ -104,7 +106,7 @@ def convert_digits(value):
 
 
 def parse_number(value):
-    value = convert_digits(value)
+    value = convert_digits(str(value))
     value = (
         value.replace(",", "")
         .replace("٬", "")
@@ -142,7 +144,8 @@ async def is_admin(user_id, pool):
         result = await conn.fetchval(
             """
             SELECT EXISTS (
-                SELECT 1 FROM admins
+                SELECT 1
+                FROM admins
                 WHERE telegram_id = $1
             )
             """,
@@ -160,7 +163,9 @@ async def ensure_user(update, context):
         await conn.execute(
             """
             INSERT INTO users (
-                telegram_id, first_name, last_name
+                telegram_id,
+                first_name,
+                last_name
             )
             VALUES ($1, $2, $3)
             ON CONFLICT (telegram_id)
@@ -201,6 +206,10 @@ def get_steps(listing_type):
     return steps
 
 
+def cancel_current_process(context):
+    clear_user_states(context)
+
+
 # ==================================================
 # شروع ربات
 # ==================================================
@@ -239,7 +248,14 @@ async def begin_registration(update, context):
 
 
 async def begin_method(update, context):
-    draft = context.user_data["book_draft"]
+    draft = context.user_data.get("book_draft")
+
+    if not draft or not draft.get("listing_type"):
+        await update.message.reply_text(
+            "اول نوع ثبت کتاب رو انتخاب کن."
+        )
+        return
+
     draft["state"] = "await_method"
 
     await update.message.reply_text(
@@ -346,7 +362,8 @@ async def next_step(update, context):
     field = draft["steps"][draft["step_index"]]
 
     await update.message.reply_text(
-        STEP_PROMPTS[field]
+        STEP_PROMPTS[field],
+        reply_markup=CANCEL_KEYBOARD,
     )
 
 
@@ -364,6 +381,10 @@ async def begin_media_step(update, context):
         reply_markup=FINISH_KEYBOARD,
     )
 
+
+# ==================================================
+# ذخیره کتاب
+# ==================================================
 
 async def save_book(update, context):
     draft = context.user_data.get("book_draft")
@@ -412,7 +433,9 @@ async def save_book(update, context):
                 await conn.execute(
                     """
                     INSERT INTO users (
-                        telegram_id, first_name, last_name
+                        telegram_id,
+                        first_name,
+                        last_name
                     )
                     VALUES ($1, $2, $3)
                     ON CONFLICT (telegram_id) DO NOTHING
@@ -437,7 +460,8 @@ async def save_book(update, context):
                         status
                     )
                     VALUES (
-                        $1,$2,$3,$4,$5,$6,$7,$8,$9,'pending'
+                        $1, $2, $3, $4, $5,
+                        $6, $7, $8, $9, 'pending'
                     )
                     RETURNING book_id
                     """,
@@ -456,7 +480,9 @@ async def save_book(update, context):
                     await conn.execute(
                         """
                         INSERT INTO book_media (
-                            book_id, file_id, media_type
+                            book_id,
+                            file_id,
+                            media_type
                         )
                         VALUES ($1, $2, $3)
                         """,
@@ -469,7 +495,8 @@ async def save_book(update, context):
                         await conn.execute(
                             """
                             INSERT INTO book_photos (
-                                book_id, file_id
+                                book_id,
+                                file_id
                             )
                             VALUES ($1, $2)
                             """,
@@ -514,7 +541,8 @@ async def notify_admins(context, book_id):
             """
             SELECT b.*, u.first_name, u.last_name
             FROM books b
-            LEFT JOIN users u ON u.telegram_id = b.user_id
+            LEFT JOIN users u
+                ON u.telegram_id = b.user_id
             WHERE b.book_id = $1
             """,
             book_id,
@@ -554,9 +582,9 @@ async def notify_admins(context, book_id):
         f'{book["last_name"] or ""}'
     ).strip() or "نامشخص"
 
-    text = (
+    message_text = (
         "📚 کتاب جدید برای بررسی مدیر\n\n"
-        f'🔖 کد کتاب: {book_id}\n'
+        f"🔖 کد کتاب: {book_id}\n"
         f"👤 ثبت‌کننده: {owner}\n"
         f'🆔 شناسه کاربر: {book["user_id"]}\n\n'
         f'📖 نام: {book["title"]}\n'
@@ -589,7 +617,7 @@ async def notify_admins(context, book_id):
         try:
             await context.bot.send_message(
                 chat_id=admin_id,
-                text=text,
+                text=message_text,
                 reply_markup=keyboard,
             )
 
@@ -631,20 +659,25 @@ async def admin_decision(update, context):
         )
         return
 
-    await query.answer()
-
     try:
         action, book_text = query.data.split(":")
         book_id = int(book_text)
     except (ValueError, AttributeError):
+        await query.answer(
+            "درخواست نامعتبر است.",
+            show_alert=True,
+        )
         return
+
+    await query.answer()
 
     if action == "reject":
         async with pool.acquire() as conn:
             pending = await conn.fetchval(
                 """
                 SELECT EXISTS (
-                    SELECT 1 FROM books
+                    SELECT 1
+                    FROM books
                     WHERE book_id = $1
                     AND status = 'pending'
                 )
@@ -663,7 +696,7 @@ async def admin_decision(update, context):
         await query.message.reply_text(
             f"❌ دلیل رد کتاب شماره {book_id} رو بنویس.\n\n"
             "این دلیل فقط برای صاحب همین کتاب ارسال می‌شه.\n"
-            "برای لغو، /cancel رو بفرست.",
+            "برای لغو، دکمه لغو رو بزن.",
             reply_markup=CANCEL_KEYBOARD,
         )
         return
@@ -739,33 +772,4 @@ async def reject_book(update, context, reason):
         return True
 
     try:
-        await context.bot.send_message(
-            chat_id=book["user_id"],
-            text=(
-                "❌ کتابت تأیید نشد.\n\n"
-                f'📚 کتاب: {book["title"]}\n'
-                f"🔖 کد ثبت: {book_id}\n\n"
-                f"📝 دلیل مدیر:\n{reason}"
-            ),
-        )
-    except Exception:
-        logger.exception(
-            f"ارسال دلیل رد کتاب {book_id} ناموفق بود."
-        )
-
-    await update.message.reply_text(
-        f"رد کتاب شماره {book_id} ثبت شد.",
-        reply_markup=MAIN_KEYBOARD,
-    )
-
-    return True
-
-
-# ==================================================
-# نمایش کتاب‌ها در بازار و دیوار مهربانی
-# ==================================================
-
-async def show_listings(update, context, listing_type):
-    pool = context.application.bot_data["db_pool"]
-
-    
+        await context.bot.sen
