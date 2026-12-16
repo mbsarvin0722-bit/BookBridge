@@ -488,3 +488,4 @@ async def show_books(update, context, listing_type):
                 """,
                 listing_type,
             )
+        
