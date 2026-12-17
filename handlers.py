@@ -575,4 +575,9 @@ async def load_book(pool, book_id: int):
     async with pool.acquire() as conn:
         book = await conn.fetchrow(
             """
-            SELECT b.*, u.first_name AS owner_first
+            SELECT * FROM books
+            WHERE book_id = $1
+            """,
+            book_id,
+        )
+        return book
