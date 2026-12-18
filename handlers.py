@@ -571,8 +571,25 @@ async def save_book(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 # آگهی مدیر و انتشار کانال
 # ---------------------------------------------------------------------------
 
+
 async def load_book(pool, book_id: int):
     async with pool.acquire() as conn:
         book = await conn.fetchrow(
             """
-            SELECT b.*, u.first_name AS owner_first
+            SELECT
+                b.*,
+                u.first_name AS owner_first,
+                u.last_name AS owner_last
+            FROM books AS b
+            LEFT JOIN users AS u
+                ON u.telegram_id = b.user_id
+            WHERE b.book_id = $1
+            """,
+            book_id,
+        )
+
+        if not book:
+            return None
+
+        return book
+        
